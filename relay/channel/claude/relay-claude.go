@@ -589,6 +589,7 @@ func buildOpenAIStyleUsageFromClaudeUsage(usage *dto.Usage) dto.Usage {
 	totalInputTokens := usage.PromptTokens + usage.PromptTokensDetails.CachedTokens + cacheCreationTokens
 	clone.PromptTokens = totalInputTokens
 	clone.InputTokens = totalInputTokens
+	clone.OutputTokens = usage.CompletionTokens
 	clone.TotalTokens = totalInputTokens + usage.CompletionTokens
 	clone.UsageSemantic = "openai"
 	clone.UsageSource = "anthropic"
