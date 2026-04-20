@@ -186,6 +186,8 @@ const EditChannelModal = (props) => {
     groups: ['default'],
     priority: 0,
     weight: 0,
+    max_concurrent: 0,
+    rate_limit_rpm: 0,
     tag: '',
     multi_key_mode: 'random',
     // 渠道额外设置的默认值
@@ -2457,6 +2459,31 @@ const EditChannelModal = (props) => {
                         min={0}
                         onNumberChange={(value) => handleInputChange('weight', value)}
                         style={{ width: '100%' }}
+                      />
+                    </Col>
+                  </Row>
+
+                  <Row gutter={12}>
+                    <Col span={12}>
+                      <Form.InputNumber
+                        field='max_concurrent'
+                        label={t('最大并发 Session 数')}
+                        placeholder='0'
+                        min={0}
+                        onNumberChange={(value) => handleInputChange('max_concurrent', value)}
+                        style={{ width: '100%' }}
+                        extraText={t('0 表示不限制')}
+                      />
+                    </Col>
+                    <Col span={12}>
+                      <Form.InputNumber
+                        field='rate_limit_rpm'
+                        label={t('上游 RPM 限制')}
+                        placeholder='0'
+                        min={0}
+                        onNumberChange={(value) => handleInputChange('rate_limit_rpm', value)}
+                        style={{ width: '100%' }}
+                        extraText={t('0 表示不限制，用于平滑流量防封号')}
                       />
                     </Col>
                   </Row>

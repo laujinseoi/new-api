@@ -93,7 +93,7 @@ func SyncChannelCache(frequency int) {
 	}
 }
 
-func GetRandomSatisfiedChannel(group string, model string, retry int) (*Channel, error) {
+func GetRandomSatisfiedChannel(group string, model string, retry int, filters ...func(int) bool) (*Channel, error) {
 	// if memory cache is disabled, get channel directly from database
 	if !common.MemoryCacheEnabled {
 		return GetChannel(group, model, retry)
@@ -157,6 +157,30 @@ func GetRandomSatisfiedChannel(group string, model string, retry int) (*Channel,
 
 	if len(targetChannels) == 0 {
 		return nil, errors.New(fmt.Sprintf("no channel found, group: %s, model: %s, priority: %d", group, model, targetPriority))
+	}
+
+	// Apply availability filters (rate limit + concurrency). Fail-open: if all filtered, use originals.
+	if len(filters) > 0 {
+		var available []*Channel
+		var availableSumWeight int
+		for _, ch := range targetChannels {
+			pass := true
+			for _, f := range filters {
+				if !f(ch.Id) {
+					pass = false
+					break
+				}
+			}
+			if pass {
+				available = append(available, ch)
+				availableSumWeight += ch.GetWeight()
+			}
+		}
+		if len(available) > 0 {
+			targetChannels = available
+			sumWeight = availableSumWeight
+		}
+		// else: all filtered → fail-open, use original targetChannels
 	}
 
 	// smoothing factor and adjustment

@@ -65,4 +65,9 @@ const (
 
 	// ContextKeyLanguage stores the user's language preference for i18n
 	ContextKeyLanguage ContextKey = "language"
+
+	// ContextKeySessionID stores the session ID extracted from the request (for channel affinity & concurrency).
+	ContextKeySessionID ContextKey = "session_id"
+	// ContextKeySessionIDGenerated is true when the session ID was auto-generated (not from client).
+	ContextKeySessionIDGenerated ContextKey = "session_id_generated"
 )

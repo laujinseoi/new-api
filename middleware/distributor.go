@@ -16,10 +16,12 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type ModelRequest struct {
@@ -30,6 +32,20 @@ type ModelRequest struct {
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		var channel *model.Channel
+
+		// --- Session ID extraction (task 3.1 / 3.2) ---
+		sessionID := extractSessionID(c)
+		generated := false
+		if sessionID == "" {
+			userID := common.GetContextKeyInt(c, constant.ContextKeyUserId)
+			sessionID = fmt.Sprintf("%d:%s", userID, uuid.New().String())
+			generated = true
+		}
+		common.SetContextKey(c, constant.ContextKeySessionID, sessionID)
+		if generated {
+			common.SetContextKey(c, constant.ContextKeySessionIDGenerated, true)
+		}
+
 		channelId, ok := common.GetContextKey(c, constant.ContextKeyTokenSpecificChannelId)
 		modelRequest, shouldSelectChannel, err := getModelRequest(c)
 		if err != nil {
@@ -99,30 +115,59 @@ func Distribute() func(c *gin.Context) {
 					}
 				}
 
-				if preferredChannelID, found := service.GetPreferredChannelByAffinity(c, modelRequest.Model, usingGroup); found {
-					preferred, err := model.CacheGetChannel(preferredChannelID)
-					if err == nil && preferred != nil {
-						if preferred.Status != common.ChannelStatusEnabled {
-							if service.ShouldSkipRetryAfterChannelAffinityFailure(c) {
-								abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorChannelDisabled))
-								return
-							}
-						} else if usingGroup == "auto" {
+				// --- Session binding check (task 6.1 / 6.3): highest priority ---
+				if boundChannelID, found, _ := common.GetSessionChannel(sessionID); found {
+					bound, bindErr := model.CacheGetChannel(boundChannelID)
+					if bindErr == nil && bound != nil && bound.Status == common.ChannelStatusEnabled {
+						// Route to bound channel, skip affinity rules
+						if usingGroup == "auto" {
 							userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 							autoGroups := service.GetUserAutoGroup(userGroup)
 							for _, g := range autoGroups {
-								if model.IsChannelEnabledForGroupModel(g, modelRequest.Model, preferred.Id) {
+								if model.IsChannelEnabledForGroupModel(g, modelRequest.Model, bound.Id) {
 									selectGroup = g
 									common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
-									channel = preferred
-									service.MarkChannelAffinityUsed(c, g, preferred.Id)
+									channel = bound
 									break
 								}
 							}
-						} else if model.IsChannelEnabledForGroupModel(usingGroup, modelRequest.Model, preferred.Id) {
-							channel = preferred
+						} else if model.IsChannelEnabledForGroupModel(usingGroup, modelRequest.Model, bound.Id) {
+							channel = bound
 							selectGroup = usingGroup
-							service.MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
+						}
+					} else {
+						// Bound channel disabled; clear stale binding
+						_ = common.DeleteSessionChannel(sessionID)
+					}
+				}
+
+				// Fallback: existing affinity rules then random selection
+				if channel == nil {
+					if preferredChannelID, found := service.GetPreferredChannelByAffinity(c, modelRequest.Model, usingGroup); found {
+						preferred, err := model.CacheGetChannel(preferredChannelID)
+						if err == nil && preferred != nil {
+							if preferred.Status != common.ChannelStatusEnabled {
+								if service.ShouldSkipRetryAfterChannelAffinityFailure(c) {
+									abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorChannelDisabled))
+									return
+								}
+							} else if usingGroup == "auto" {
+								userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+								autoGroups := service.GetUserAutoGroup(userGroup)
+								for _, g := range autoGroups {
+									if model.IsChannelEnabledForGroupModel(g, modelRequest.Model, preferred.Id) {
+										selectGroup = g
+										common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
+										channel = preferred
+										service.MarkChannelAffinityUsed(c, g, preferred.Id)
+										break
+									}
+								}
+							} else if model.IsChannelEnabledForGroupModel(usingGroup, modelRequest.Model, preferred.Id) {
+								channel = preferred
+								selectGroup = usingGroup
+								service.MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
+							}
 						}
 					}
 				}
@@ -140,11 +185,6 @@ func Distribute() func(c *gin.Context) {
 							showGroup = fmt.Sprintf("auto(%s)", selectGroup)
 						}
 						message := i18n.T(c, i18n.MsgDistributorGetChannelFailed, map[string]any{"Group": showGroup, "Model": modelRequest.Model, "Error": err.Error()})
-						// 如果错误，但是渠道不为空，说明是数据库一致性问题
-						//if channel != nil {
-						//	common.SysError(fmt.Sprintf("渠道不存在：%d", channel.Id))
-						//	message = "数据库一致性已被破坏，请联系管理员"
-						//}
 						abortWithOpenAiMessage(c, http.StatusServiceUnavailable, message, types.ErrorCodeModelNotFound)
 						return
 					}
@@ -153,13 +193,28 @@ func Distribute() func(c *gin.Context) {
 						return
 					}
 				}
+
+				// --- Bind session to selected channel (task 6.2) ---
+				idleTimeout := setting.SessionIdleTimeoutSeconds
+				_ = common.SetSessionChannel(sessionID, channel.Id, idleTimeout)
+				_ = common.AddChannelSession(channel.Id, sessionID)
+				_ = selectGroup // used above
 			}
 		}
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
 		SetupContextForSelectedChannel(c, channel, modelRequest.Model)
 		c.Next()
-		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
-			service.RecordChannelAffinity(c, channel.Id)
+		if channel != nil {
+			if c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
+				service.RecordChannelAffinity(c, channel.Id)
+			}
+			// Refresh session TTL on every request (success or failure)
+			idleTimeout := setting.SessionIdleTimeoutSeconds
+			common.TouchSessionChannel(sessionID, channel.Id, idleTimeout)
+			// Write auto-generated session ID to response header (task 3.3)
+			if generated {
+				c.Header("X-Session-ID", sessionID)
+			}
 		}
 	}
 }
@@ -169,6 +224,32 @@ func Distribute() func(c *gin.Context) {
 // - application/json
 // - application/x-www-form-urlencoded
 // - multipart/form-data
+// extractSessionID returns the session ID from: X-Session-ID header → body gjson path → "".
+// Auto-generation is handled in Distribute() after this returns empty.
+func extractSessionID(c *gin.Context) string {
+	// 1. Header
+	if id := c.GetHeader("X-Session-ID"); id != "" {
+		return id
+	}
+	// 2. Request body JSON path (try common fields used by Claude CLI / Codex CLI)
+	type sessionBody struct {
+		Metadata struct {
+			UserID string `json:"user_id"`
+		} `json:"metadata"`
+		PromptCacheKey string `json:"prompt_cache_key"`
+	}
+	var body sessionBody
+	if err := common.UnmarshalBodyReusable(c, &body); err == nil {
+		if body.Metadata.UserID != "" {
+			return body.Metadata.UserID
+		}
+		if body.PromptCacheKey != "" {
+			return body.PromptCacheKey
+		}
+	}
+	return ""
+}
+
 func getModelFromRequest(c *gin.Context) (*ModelRequest, error) {
 	var modelRequest ModelRequest
 	err := common.UnmarshalBodyReusable(c, &modelRequest)

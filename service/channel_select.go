@@ -11,6 +11,25 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// channelAvailabilityFilter builds a filter that skips channels over RPM or concurrency limits.
+func channelAvailabilityFilter() func(channelID int) bool {
+	return func(channelID int) bool {
+		ch, err := model.CacheGetChannel(channelID)
+		if err != nil || ch == nil {
+			return true // fail-open
+		}
+		rpm := 0
+		if ch.RateLimitRPM != nil {
+			rpm = *ch.RateLimitRPM
+		}
+		maxConcurrent := 0
+		if ch.MaxConcurrent != nil {
+			maxConcurrent = *ch.MaxConcurrent
+		}
+		return IsChannelAvailable(channelID, rpm, maxConcurrent)
+	}
+}
+
 type RetryParam struct {
 	Ctx          *gin.Context
 	TokenGroup   string
@@ -86,6 +105,8 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	selectGroup := param.TokenGroup
 	userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
 
+	filter := channelAvailabilityFilter()
+
 	if param.TokenGroup == "auto" {
 		if len(setting.GetAutoGroups()) == 0 {
 			return nil, selectGroup, errors.New("auto groups is not enabled")
@@ -115,7 +136,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			}
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
-			channel, _ = model.GetRandomSatisfiedChannel(autoGroup, param.ModelName, priorityRetry)
+			channel, _ = model.GetRandomSatisfiedChannel(autoGroup, param.ModelName, priorityRetry, filter)
 			if channel == nil {
 				// Current group has no available channel for this model, try next group
 				// 当前分组没有该模型的可用渠道，尝试下一个分组
@@ -153,7 +174,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			break
 		}
 	} else {
-		channel, err = model.GetRandomSatisfiedChannel(param.TokenGroup, param.ModelName, param.GetRetry())
+		channel, err = model.GetRandomSatisfiedChannel(param.TokenGroup, param.ModelName, param.GetRetry(), filter)
 		if err != nil {
 			return nil, param.TokenGroup, err
 		}

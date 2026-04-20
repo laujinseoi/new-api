@@ -53,6 +53,10 @@ type Channel struct {
 
 	OtherSettings string `json:"settings" gorm:"column:settings"` // 其他设置，存储azure版本等不需要检索的信息，详见dto.ChannelOtherSettings
 
+	// out-bound rate limiting and concurrency control (per-channel)
+	MaxConcurrent *int `json:"max_concurrent" gorm:"default:null"` // max active sessions; 0/nil = unlimited
+	RateLimitRPM  *int `json:"rate_limit_rpm" gorm:"default:null"` // max RPM to upstream; 0/nil = unlimited
+
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
 }
@@ -674,6 +678,10 @@ func UpdateChannelStatus(channelId int, usingKey string, status int, reason stri
 		if err != nil {
 			common.SysLog(fmt.Sprintf("failed to update channel status: channel_id=%d, status=%d, error=%v", channel.Id, status, err))
 			return false
+		}
+		// Clear session tracking when a channel is disabled
+		if status != common.ChannelStatusEnabled {
+			go func() { _ = common.DeleteChannelSessions(channelId) }()
 		}
 	}
 	return true
