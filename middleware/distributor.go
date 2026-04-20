@@ -203,6 +203,10 @@ func Distribute() func(c *gin.Context) {
 		}
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
 		SetupContextForSelectedChannel(c, channel, modelRequest.Model)
+		// Set auto-generated session ID header before response is written
+		if generated {
+			c.Header("X-Session-ID", sessionID)
+		}
 		c.Next()
 		if channel != nil {
 			if c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
@@ -211,10 +215,6 @@ func Distribute() func(c *gin.Context) {
 			// Refresh session TTL on every request (success or failure)
 			idleTimeout := setting.SessionIdleTimeoutSeconds
 			common.TouchSessionChannel(sessionID, channel.Id, idleTimeout)
-			// Write auto-generated session ID to response header (task 3.3)
-			if generated {
-				c.Header("X-Session-ID", sessionID)
-			}
 		}
 	}
 }

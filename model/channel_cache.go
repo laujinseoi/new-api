@@ -159,28 +159,43 @@ func GetRandomSatisfiedChannel(group string, model string, retry int, filters ..
 		return nil, errors.New(fmt.Sprintf("no channel found, group: %s, model: %s, priority: %d", group, model, targetPriority))
 	}
 
-	// Apply availability filters (rate limit + concurrency). Fail-open: if all filtered, use originals.
+	// Apply availability filters (rate limit + concurrency).
+	// Strategy: try each priority tier in order. If current tier is all filtered,
+	// fall through to the next lower priority tier. Only fail-open when no tier has
+	// available channels (avoids sending to an over-limit channel when alternatives exist).
 	if len(filters) > 0 {
-		var available []*Channel
-		var availableSumWeight int
-		for _, ch := range targetChannels {
-			pass := true
-			for _, f := range filters {
-				if !f(ch.Id) {
-					pass = false
-					break
+		for tryRetry := retry; tryRetry < len(sortedUniquePriorities); tryRetry++ {
+			tryPriority := int64(sortedUniquePriorities[tryRetry])
+			var tierChannels []*Channel
+			var tierWeight int
+			for _, chId := range channels {
+				if ch, ok := channelsIDM[chId]; ok && ch.GetPriority() == tryPriority {
+					tierChannels = append(tierChannels, ch)
+					tierWeight += ch.GetWeight()
 				}
 			}
-			if pass {
-				available = append(available, ch)
-				availableSumWeight += ch.GetWeight()
+			var available []*Channel
+			var availableWeight int
+			for _, ch := range tierChannels {
+				pass := true
+				for _, f := range filters {
+					if !f(ch.Id) {
+						pass = false
+						break
+					}
+				}
+				if pass {
+					available = append(available, ch)
+					availableWeight += ch.GetWeight()
+				}
+			}
+			if len(available) > 0 {
+				targetChannels = available
+				sumWeight = availableWeight
+				break
 			}
 		}
-		if len(available) > 0 {
-			targetChannels = available
-			sumWeight = availableSumWeight
-		}
-		// else: all filtered → fail-open, use original targetChannels
+		// If every tier was filtered: fail-open with original targetChannels (no-op, sumWeight unchanged)
 	}
 
 	// smoothing factor and adjustment
