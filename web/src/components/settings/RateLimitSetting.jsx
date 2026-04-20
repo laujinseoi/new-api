@@ -32,6 +32,7 @@ const RateLimitSetting = () => {
     ModelRequestRateLimitSuccessCount: 1000,
     ModelRequestRateLimitDurationMinutes: 1,
     ModelRequestRateLimitGroup: '',
+    SessionIdleTimeoutSeconds: 1800,
   });
 
   let [loading, setLoading] = useState(false);

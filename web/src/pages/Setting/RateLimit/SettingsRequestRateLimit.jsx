@@ -39,6 +39,7 @@ export default function RequestRateLimit(props) {
     ModelRequestRateLimitSuccessCount: 1000,
     ModelRequestRateLimitDurationMinutes: 1,
     ModelRequestRateLimitGroup: '',
+    SessionIdleTimeoutSeconds: 1800,
   });
   const refForm = useRef();
   const [inputsRow, setInputsRow] = useState(inputs);
@@ -232,6 +233,29 @@ export default function RequestRateLimit(props) {
             <Row>
               <Button size='default' onClick={onSubmit}>
                 {t('保存模型速率限制')}
+              </Button>
+            </Row>
+          </Form.Section>
+
+          <Form.Section text={t('渠道并发与流量平滑')}>
+            <Row gutter={16}>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.InputNumber
+                  field='SessionIdleTimeoutSeconds'
+                  label={t('Session 空闲超时（秒）')}
+                  extraText={t('Session 超过此时间无请求时自动释放并发槽，默认 1800 秒（30 分钟）')}
+                  min={60}
+                  max={86400}
+                  onChange={(value) =>
+                    setInputs({ ...inputs, SessionIdleTimeoutSeconds: String(value) })
+                  }
+                  style={{ width: '100%' }}
+                />
+              </Col>
+            </Row>
+            <Row>
+              <Button size='default' onClick={onSubmit}>
+                {t('保存并发设置')}
               </Button>
             </Row>
           </Form.Section>
