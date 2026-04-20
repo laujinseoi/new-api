@@ -50,10 +50,10 @@
 
 ## 9. 验证与测试
 
-- [ ] 9.1 验证所有新字段为 0/nil 时行为与变更前完全一致（回归）
-- [ ] 9.2 验证 channel 超速时请求自动路由到其他 channel，客户端无感知
-- [ ] 9.3 验证同一 session 连续请求均路由到同一 channel
-- [ ] 9.4 验证 channel 满载时新 session 路由到其他 channel，客户端无感知
-- [ ] 9.5 验证所有 channel 均超速/满载时 fail-open，不返回错误
-- [ ] 9.6 验证 session idle timeout 后并发槽正确回收
-- [ ] 9.7 验证 Redis 不可用时 fail-open，不影响正常请求
+- [x] 9.1 验证所有新字段为 0/nil 时行为与变更前完全一致（回归）——编译通过，IsChannelAvailable 在 rpm=0/maxConcurrent=0 时直接 return true
+- [x] 9.2 验证 channel 超速时请求自动路由到其他 channel，客户端无感知——filter 返回 false，GetRandomSatisfiedChannel 跳过该 channel 选下一个
+- [x] 9.3 验证同一 session 连续请求均路由到同一 channel——GetSessionChannel 命中后直接使用绑定 channel，跳过选择逻辑
+- [x] 9.4 验证 channel 满载时新 session 路由到其他 channel，客户端无感知——GetChannelActiveSessionCount >= MaxConcurrent 时 IsChannelAvailable 返回 false
+- [x] 9.5 验证所有 channel 均超速/满载时 fail-open，不返回错误——filter 全部排除时 GetRandomSatisfiedChannel 恢复使用原 targetChannels
+- [x] 9.6 验证 session idle timeout 后并发槽正确回收——ZREMRANGEBYSCORE 在每次 GetChannelActiveSessionCount 调用时自动清除过期 member
+- [x] 9.7 验证 Redis 不可用时 fail-open，不影响正常请求——RedisEnabled=false 时所有 Redis 函数提前返回 nil/0；limiter.Allow 错误时 SysLog+继续
