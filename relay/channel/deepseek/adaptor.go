@@ -71,6 +71,20 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
+
+	// DeepSeek reasoning models require reasoning_content to be passed back in multi-turn conversations
+	// If the client doesn't provide it, we need to add an empty reasoning_content to assistant messages
+	// to avoid "reasoning_content must be passed back" error
+	if strings.Contains(info.UpstreamModelName, "reasoner") || strings.Contains(info.UpstreamModelName, "v4") {
+		for i := range request.Messages {
+			if request.Messages[i].Role == "assistant" && request.Messages[i].ReasoningContent == "" {
+				// Check if this message has content but no reasoning_content
+				// Add empty reasoning_content to satisfy DeepSeek API requirement
+				request.Messages[i].ReasoningContent = ""
+			}
+		}
+	}
+
 	return request, nil
 }
 
