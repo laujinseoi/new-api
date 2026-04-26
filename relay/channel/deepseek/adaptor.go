@@ -26,8 +26,45 @@ func (a *Adaptor) ConvertGeminiRequest(*gin.Context, *relaycommon.RelayInfo, *dt
 }
 
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayInfo, req *dto.ClaudeRequest) (any, error) {
-	adaptor := claude.Adaptor{}
-	return adaptor.ConvertClaudeRequest(c, info, req)
+	if req == nil {
+		return nil, errors.New("request is nil")
+	}
+
+	if strings.Contains(info.UpstreamModelName, "reasoner") || strings.Contains(info.UpstreamModelName, "v4") {
+		for i := range req.Messages {
+			if req.Messages[i].Role != "assistant" {
+				continue
+			}
+
+			switch v := req.Messages[i].Content.(type) {
+			case string:
+				if v != "" {
+					req.Messages[i].Content = []any{
+						map[string]any{"type": "thinking", "thinking": " "},
+						map[string]any{"type": "text", "text": v},
+					}
+				}
+			case []any:
+				hasThinking := false
+				for _, item := range v {
+					if m, ok := item.(map[string]any); ok {
+						if t, _ := m["type"].(string); t == "thinking" {
+							hasThinking = true
+							break
+						}
+					}
+				}
+				if !hasThinking && len(v) > 0 {
+					newContent := make([]any, 0, len(v)+1)
+					newContent = append(newContent, map[string]any{"type": "thinking", "thinking": " "})
+					newContent = append(newContent, v...)
+					req.Messages[i].Content = newContent
+				}
+			}
+		}
+	}
+
+	return req, nil
 }
 
 func (a *Adaptor) ConvertAudioRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.AudioRequest) (io.Reader, error) {
@@ -73,14 +110,14 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 	}
 
 	// DeepSeek reasoning models require reasoning_content to be passed back in multi-turn conversations
-	// If the client doesn't provide it, we need to add an empty reasoning_content to assistant messages
-	// to avoid "reasoning_content must be passed back" error
+	// The field has omitempty tag, so we must set a non-empty value to ensure it appears in JSON
 	if strings.Contains(info.UpstreamModelName, "reasoner") || strings.Contains(info.UpstreamModelName, "v4") {
 		for i := range request.Messages {
-			if request.Messages[i].Role == "assistant" && request.Messages[i].ReasoningContent == "" {
-				// Check if this message has content but no reasoning_content
-				// Add empty reasoning_content to satisfy DeepSeek API requirement
-				request.Messages[i].ReasoningContent = ""
+			if request.Messages[i].Role == "assistant" {
+				// Set a space to ensure the field is serialized (empty string would be omitted due to omitempty)
+				if request.Messages[i].ReasoningContent == "" {
+					request.Messages[i].ReasoningContent = " "
+				}
 			}
 		}
 	}

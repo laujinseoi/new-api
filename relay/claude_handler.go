@@ -127,7 +127,19 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	}
 
 	var requestBody io.Reader
-	if model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled {
+	// DeepSeek reasoning models require thinking blocks in assistant messages for multi-turn.
+	// When detected, patch the request and serialize directly as Claude format,
+	// bypassing ConvertClaudeRequest which would strip thinking blocks.
+	isDeepSeekReasoner := strings.Contains(info.UpstreamModelName, "deepseek") &&
+		(strings.Contains(info.UpstreamModelName, "reasoner") || strings.Contains(info.UpstreamModelName, "v4"))
+	if isDeepSeekReasoner {
+		patchDeepSeekThinkingBlocks(request)
+		jsonData, err := common.Marshal(request)
+		if err != nil {
+			return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+		}
+		requestBody = bytes.NewBuffer(jsonData)
+	} else if model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
 			return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
@@ -192,4 +204,37 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 
 	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), nil)
 	return nil
+}
+
+func patchDeepSeekThinkingBlocks(req *dto.ClaudeRequest) {
+	for i := range req.Messages {
+		if req.Messages[i].Role != "assistant" {
+			continue
+		}
+		switch v := req.Messages[i].Content.(type) {
+		case string:
+			if v != "" {
+				req.Messages[i].Content = []any{
+					map[string]any{"type": "thinking", "thinking": " "},
+					map[string]any{"type": "text", "text": v},
+				}
+			}
+		case []any:
+			hasThinking := false
+			for _, item := range v {
+				if m, ok := item.(map[string]any); ok {
+					if t, _ := m["type"].(string); t == "thinking" {
+						hasThinking = true
+						break
+					}
+				}
+			}
+			if !hasThinking && len(v) > 0 {
+				newContent := make([]any, 0, len(v)+1)
+				newContent = append(newContent, map[string]any{"type": "thinking", "thinking": " "})
+				newContent = append(newContent, v...)
+				req.Messages[i].Content = newContent
+			}
+		}
+	}
 }
