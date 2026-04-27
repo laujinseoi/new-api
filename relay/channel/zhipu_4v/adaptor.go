@@ -28,6 +28,36 @@ func (a *Adaptor) ConvertGeminiRequest(*gin.Context, *relaycommon.RelayInfo, *dt
 }
 
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayInfo, req *dto.ClaudeRequest) (any, error) {
+	// Filter out unsupported content types for GLM
+	// GLM only supports standard Claude types: text, thinking, image, tool_use, tool_result
+	// Remove: server_tool_use and other extended types
+	for i := range req.Messages {
+		if req.Messages[i].Content == nil {
+			continue
+		}
+
+		switch content := req.Messages[i].Content.(type) {
+		case []any:
+			filtered := make([]any, 0, len(content))
+			for _, item := range content {
+				if m, ok := item.(map[string]any); ok {
+					contentType, _ := m["type"].(string)
+					// Only keep supported types
+					if contentType == "text" || contentType == "thinking" ||
+					   contentType == "image" || contentType == "tool_use" ||
+					   contentType == "tool_result" {
+						filtered = append(filtered, item)
+					}
+				} else {
+					filtered = append(filtered, item)
+				}
+			}
+			if len(filtered) > 0 {
+				req.Messages[i].Content = filtered
+			}
+		}
+	}
+
 	return req, nil
 }
 
