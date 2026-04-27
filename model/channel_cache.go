@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"sort"
 	"strings"
@@ -17,6 +18,8 @@ import (
 var group2model2channels map[string]map[string][]int // enabled channel
 var channelsIDM map[int]*Channel                     // all channels include disabled
 var channelSyncLock sync.RWMutex
+
+var GetHealthScoreFunc func(channelID int) float64
 
 func InitChannelCache() {
 	if !common.MemoryCacheEnabled {
@@ -159,29 +162,67 @@ func GetRandomSatisfiedChannel(group string, model string, retry int) (*Channel,
 		return nil, errors.New(fmt.Sprintf("no channel found, group: %s, model: %s, priority: %d", group, model, targetPriority))
 	}
 
+	// Health-aware weight adjustment and subscription priority
+	if common.SmartOrchestrationEnabled && GetHealthScoreFunc != nil {
+		var healthyChannels []*Channel
+		for _, ch := range targetChannels {
+			if GetHealthScoreFunc(ch.Id) >= 0.1 {
+				healthyChannels = append(healthyChannels, ch)
+			}
+		}
+		if len(healthyChannels) > 0 {
+			targetChannels = healthyChannels
+		}
+
+		if common.SubscriptionPriorityEnabled {
+			var subChannels []*Channel
+			for _, ch := range targetChannels {
+				if ch.IsSubscription() && GetHealthScoreFunc(ch.Id) > 0.3 {
+					subChannels = append(subChannels, ch)
+				}
+			}
+			if len(subChannels) > 0 {
+				targetChannels = subChannels
+			}
+		}
+
+		sumWeight = 0
+		for _, ch := range targetChannels {
+			score := GetHealthScoreFunc(ch.Id)
+			w := int(math.Ceil(float64(ch.GetWeight()) * score))
+			if w < 1 {
+				w = 1
+			}
+			sumWeight += w
+		}
+	}
+
 	// smoothing factor and adjustment
 	smoothingFactor := 1
 	smoothingAdjustment := 0
+	useHealthWeight := common.SmartOrchestrationEnabled && GetHealthScoreFunc != nil
 
 	if sumWeight == 0 {
-		// when all channels have weight 0, set sumWeight to the number of channels and set smoothing adjustment to 100
-		// each channel's effective weight = 100
 		sumWeight = len(targetChannels) * 100
 		smoothingAdjustment = 100
 	} else if sumWeight/len(targetChannels) < 10 {
-		// when the average weight is less than 10, set smoothing factor to 100
 		smoothingFactor = 100
 	}
 
-	// Calculate the total weight of all channels up to endIdx
 	totalWeight := sumWeight * smoothingFactor
 
-	// Generate a random value in the range [0, totalWeight)
 	randomWeight := rand.Intn(totalWeight)
 
-	// Find a channel based on its weight
 	for _, channel := range targetChannels {
-		randomWeight -= channel.GetWeight()*smoothingFactor + smoothingAdjustment
+		w := channel.GetWeight()
+		if useHealthWeight {
+			score := GetHealthScoreFunc(channel.Id)
+			w = int(math.Ceil(float64(w) * score))
+			if w < 1 {
+				w = 1
+			}
+		}
+		randomWeight -= w*smoothingFactor + smoothingAdjustment
 		if randomWeight < 0 {
 			return channel, nil
 		}

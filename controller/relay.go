@@ -220,12 +220,17 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 
 		if newAPIError == nil {
+			latencyMs := int(time.Since(relayInfo.StartTime).Milliseconds())
+			service.GetHealthTracker().RecordOutcome(channel.Id, true, latencyMs)
 			relayInfo.LastError = nil
 			return
 		}
 
 		newAPIError = service.NormalizeViolationFeeError(newAPIError)
 		relayInfo.LastError = newAPIError
+
+		latencyMs := int(time.Since(relayInfo.StartTime).Milliseconds())
+		service.GetHealthTracker().RecordOutcome(channel.Id, false, latencyMs)
 
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
 

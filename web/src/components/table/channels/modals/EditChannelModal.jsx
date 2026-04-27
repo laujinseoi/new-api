@@ -186,6 +186,7 @@ const EditChannelModal = (props) => {
     groups: ['default'],
     priority: 0,
     weight: 0,
+    billing_type: 0,
     tag: '',
     multi_key_mode: 'random',
     // 渠道额外设置的默认值
@@ -2457,6 +2458,21 @@ const EditChannelModal = (props) => {
                         min={0}
                         onNumberChange={(value) => handleInputChange('weight', value)}
                         style={{ width: '100%' }}
+                      />
+                    </Col>
+                  </Row>
+
+                  <Row gutter={12}>
+                    <Col span={12}>
+                      <Form.Select
+                        field='billing_type'
+                        label={t('计费类型')}
+                        style={{ width: '100%' }}
+                        onChange={(value) => handleInputChange('billing_type', value)}
+                        optionList={[
+                          { value: 0, label: t('按量计费') },
+                          { value: 1, label: t('订阅制') },
+                        ]}
                       />
                     </Col>
                   </Row>

@@ -294,6 +294,10 @@ func InitResources() error {
 	// 启动系统监控
 	common.StartSystemMonitor()
 
+	// 启动渠道健康追踪
+	service.StartHealthRecoveryRoutine()
+	model.GetHealthScoreFunc = service.GetHealthTracker().GetHealthScore
+
 	// Initialize i18n
 	err = i18n.Init()
 	if err != nil {

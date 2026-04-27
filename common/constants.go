@@ -112,6 +112,10 @@ var PreConsumedQuota = 500
 
 var RetryTimes = 0
 
+var SmartOrchestrationEnabled = false
+var SubscriptionPriorityEnabled = false
+var HealthWindowMinutes = 5
+
 //var RootUserEmail = ""
 
 var IsMasterNode bool

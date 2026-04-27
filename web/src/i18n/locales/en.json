@@ -3512,6 +3512,22 @@
     "（当前仅支持易支付接口，默认使用上方服务器地址作为回调地址！）": "(Currently only supports Epay interface, the default callback address is the server address above!)",
     "，当前无生效订阅，将自动使用钱包": ", no active subscription. Wallet will be used automatically.",
     "，时间：": ",time:",
-    "，点击更新": ", click Update"
+    "，点击更新": ", click Update",
+    "渠道健康监控": "Channel Health Monitor",
+    "订阅制": "Subscription",
+    "按量计费": "Pay-per-use",
+    "健康分数": "Health Score",
+    "错误率": "Error Rate",
+    "平均延迟": "Avg Latency",
+    "请求数": "Requests",
+    "渠道名称": "Channel Name",
+    "计费类型": "Billing Type",
+    "暂无健康数据，请等待请求产生后刷新": "No health data yet. Data will appear after requests are processed.",
+    "成本分析": "Cost Analysis",
+    "总消耗": "Total Cost",
+    "请求次数": "Request Count",
+    "平均成本": "Avg Cost",
+    "智能渠道编排": "Smart Channel Orchestration",
+    "订阅渠道优先": "Subscription Channels First"
   }
 }

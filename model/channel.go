@@ -48,6 +48,7 @@ type Channel struct {
 	ParamOverride     *string `json:"param_override" gorm:"type:text"`
 	HeaderOverride    *string `json:"header_override" gorm:"type:text"`
 	Remark            *string `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
+	BillingType       *int    `json:"billing_type" gorm:"default:0"` // 0=按量计费, 1=订阅制
 	// add after v0.8.5
 	ChannelInfo ChannelInfo `json:"channel_info" gorm:"type:json"`
 
@@ -247,6 +248,10 @@ func (channel *Channel) GetAutoBan() bool {
 		return false
 	}
 	return *channel.AutoBan == 1
+}
+
+func (channel *Channel) IsSubscription() bool {
+	return channel.BillingType != nil && *channel.BillingType == 1
 }
 
 func (channel *Channel) Save() error {

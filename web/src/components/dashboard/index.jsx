@@ -25,6 +25,8 @@ import { StatusContext } from '../../context/Status';
 import DashboardHeader from './DashboardHeader';
 import StatsCards from './StatsCards';
 import ChartsPanel from './ChartsPanel';
+import ChannelHealthPanel from './ChannelHealthPanel';
+import CostAnalysisPanel from './CostAnalysisPanel';
 import ApiInfoPanel from './ApiInfoPanel';
 import AnnouncementsPanel from './AnnouncementsPanel';
 import FaqPanel from './FaqPanel';
@@ -217,6 +219,23 @@ const Dashboard = () => {
           )}
         </div>
       </div>
+
+      {dashboardData.isAdminUser && (
+        <div className='mb-4'>
+          <div className='grid grid-cols-1 lg:grid-cols-2 gap-4'>
+            <ChannelHealthPanel
+              CARD_PROPS={CARD_PROPS}
+              FLEX_CENTER_GAP2={FLEX_CENTER_GAP2}
+              t={dashboardData.t}
+            />
+            <CostAnalysisPanel
+              CARD_PROPS={CARD_PROPS}
+              FLEX_CENTER_GAP2={FLEX_CENTER_GAP2}
+              t={dashboardData.t}
+            />
+          </div>
+        </div>
+      )}
 
       {/* 系统公告和常见问答卡片 */}
       {dashboardData.hasInfoPanels && (
